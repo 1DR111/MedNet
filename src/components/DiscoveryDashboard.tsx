@@ -18,6 +18,7 @@ import {
   Ambulance,
   ArrowLeft,
   BadgeCheck,
+  CalendarCheck,
   CheckCircle2,
   ChevronDown,
   Clock,
@@ -44,6 +45,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
+import BookingModal from '@/components/BookingModal';
 import BottomNav, { BOTTOM_NAV_HEIGHT, type MobileTab } from '@/components/BottomNav';
 import BottomSheet from '@/components/BottomSheet';
 import DirectionsPanel from '@/components/DirectionsPanel';
@@ -58,7 +60,18 @@ import HmoNetwork from '@/components/HmoNetwork';
 import type { FocusPadding } from '@/components/FacilityMap';
 import FilterBar, { EMPTY_FILTERS } from '@/components/FilterBar';
 import MapLegend from '@/components/MapLegend';
+import MyBookingsModal from '@/components/MyBookingsModal';
 import WelcomeSplash from '@/components/WelcomeSplash';
+import {
+  cancelDemoBooking,
+  clearDemoBookings,
+  formatNaira,
+  getServicesForFacility,
+  isServiceHmoCovered,
+  useDemoBookings,
+  type DemoBooking,
+  type FacilityServiceOption,
+} from '@/lib/bookings';
 import { clearSavedCoverage, useSavedCoverage, type SavedCoverage } from '@/lib/coverage';
 import {
   ABUJA_PRESETS,
@@ -268,6 +281,12 @@ export default function DiscoveryDashboard({
   const tallEnough = useMediaQuery(TALL_QUERY, true);
   const [signingOut, setSigningOut] = useState(false);
   const [notice, setNotice] = useState<Notice>(null);
+  /** The service being booked and its facility; `null` while the booking dialog is closed. */
+  const [bookingTarget, setBookingTarget] = useState<{
+    facility: FacilityWithHMO;
+    service: FacilityServiceOption;
+  } | null>(null);
+  const [bookingsOpen, setBookingsOpen] = useState(false);
 
   // The server passes the profile it saw; the client re-checks on mount so a
   // stale or missing cookie read never hides a saved plan.
@@ -278,6 +297,8 @@ export default function DiscoveryDashboard({
 
   const recentFacilities = useRecentFacilities();
   const recentSearches = useRecentSearches();
+  /** Prototype booking passes saved on this device. */
+  const bookings = useDemoBookings();
   const directions = useDirections();
 
   const mapRef = useRef<LeafletMap | null>(null);
@@ -342,8 +363,16 @@ export default function DiscoveryDashboard({
       : isIdle
         ? 'idle'
         : 'results';
-  const activeTab: MobileTab =
-    sheet === null ? 'map' : sheet === 'recents' ? 'recents' : sheet === 'account' ? 'profile' : 'search';
+  const activeTab: MobileTab = bookingsOpen
+    ? 'bookings'
+    : sheet === null
+      ? 'map'
+      : sheet === 'recents'
+        ? 'recents'
+        : sheet === 'account'
+          ? 'profile'
+          : 'search';
+  const activeBookingCount = bookings.filter((booking) => booking.status !== 'cancelled').length;
   // The legend starts open where there is room for it (wide and tall screens)
   // and collapsed elsewhere, until the patient toggles it.
   const legendOpen = legendPreference ?? (isDesktop && tallEnough);
@@ -365,6 +394,15 @@ export default function DiscoveryDashboard({
   const detailHmoName = detailCoverage
     ? (hmos.find((hmo) => hmo.id === detailCoverage.hmoId)?.name ?? null)
     : null;
+  // "AVON · Life Plus" when that plan pays for the service being booked.
+  const bookingHmoLabel =
+    bookingTarget &&
+    detailCoverage &&
+    isServiceHmoCovered(bookingTarget.facility, bookingTarget.service, detailCoverage)
+      ? [detailHmoName ? shortHmoName(detailHmoName) : 'Your HMO', detailCoverage.planTier ?? '']
+          .filter(Boolean)
+          .join(' · ')
+      : null;
 
   // Map overlays for directions: a chosen starting point (other than the
   // device position, which has its own marker) and the route line.
@@ -555,6 +593,10 @@ export default function DiscoveryDashboard({
       setSheet(null);
       return;
     }
+    if (tab === 'bookings') {
+      setBookingsOpen(true);
+      return;
+    }
     const target: MobileSheet = tab === 'search' ? 'results' : tab === 'recents' ? 'recents' : 'account';
     setSheet((current) => (current === target ? null : target));
   }
@@ -586,6 +628,20 @@ export default function DiscoveryDashboard({
     }
     forgetFacility(recent.id);
     setNotice({ tone: 'info', message: `${recent.name} is no longer listed, so it was removed from your recents.` });
+  }
+
+  /** From a booking pass: in-app directions to the booked facility. */
+  function openBookingDirections(booking: DemoBooking) {
+    setBookingsOpen(false);
+    const facility = facilities.find((candidate) => candidate.id === booking.facilityId);
+    if (facility) {
+      startDirections(facility);
+      return;
+    }
+    setNotice({
+      tone: 'info',
+      message: `${booking.facilityName} is no longer listed, so directions are not available.`,
+    });
   }
 
   function applyFilters(next: FacilityFilters) {
@@ -646,9 +702,13 @@ export default function DiscoveryDashboard({
       return;
     }
     // Drop everything that belonged to the account: filters, the client copy
-    // of the profile and the on-device plan mirror. Signing out lands on the
-    // map, not on the first-visit welcome screen.
+    // of the profile, the on-device plan mirror and the booking passes (they
+    // hold the patient's name and phone). Signing out lands on the map, not
+    // on the first-visit welcome screen.
     clearSavedCoverage();
+    clearDemoBookings();
+    setBookingTarget(null);
+    setBookingsOpen(false);
     dismissSplash();
     setClientProfile(null);
     setAuthState('guest');
@@ -772,6 +832,7 @@ export default function DiscoveryDashboard({
         setSheet('results');
       }}
       onStartDirections={startDirections}
+      onBook={(service) => setBookingTarget({ facility: selectedFacility, service })}
       handoffOrigin={handoffOrigin}
     />
   ) : null;
@@ -884,8 +945,30 @@ export default function DiscoveryDashboard({
         )}
       </div>
 
-      {/* Top-right, wider screens only: settings and account. Phones reach both from the Profile tab. */}
+      {/* Top-right, wider screens only: bookings, settings and account. Phones
+          reach bookings from the bottom bar and the rest from the Profile tab. */}
       <div className="absolute right-4 top-4 z-[1000] hidden items-center gap-2 md:flex">
+        <button
+          type="button"
+          onClick={() => setBookingsOpen(true)}
+          title="My bookings"
+          className={`relative flex h-11 min-w-11 items-center justify-center gap-2 rounded-md px-3 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-emerald-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:text-emerald-300 ${SURFACE}`}
+        >
+          <CalendarCheck className="h-5 w-5" aria-hidden="true" />
+          {/* The label needs room the search box and account menu do not leave below `xl`. */}
+          <span className="sr-only xl:not-sr-only">Bookings</span>
+          {activeBookingCount > 0 && (
+            <>
+              <span
+                aria-hidden="true"
+                className="absolute -right-1.5 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-md bg-emerald-600 px-1 text-[11px] font-semibold leading-none text-white ring-2 ring-white dark:ring-slate-950"
+              >
+                {activeBookingCount}
+              </span>
+              <span className="sr-only">, {activeBookingCount} active</span>
+            </>
+          )}
+        </button>
         <Link
           href="/settings"
           title="Settings"
@@ -986,7 +1069,37 @@ export default function DiscoveryDashboard({
       )}
 
       {/* Phones: bottom navigation */}
-      <BottomNav ref={navRef} active={activeTab} onSelect={handleTab} />
+      <BottomNav
+        ref={navRef}
+        active={activeTab}
+        onSelect={handleTab}
+        bookingCount={activeBookingCount}
+      />
+
+      {/* Prototype booking flow: visit details, simulated checkout, booking pass */}
+      {bookingTarget && (
+        <BookingModal
+          facility={bookingTarget.facility}
+          service={bookingTarget.service}
+          hmoLabel={bookingHmoLabel}
+          defaultName={profile?.full_name}
+          defaultPhone={profile?.phone}
+          onClose={() => setBookingTarget(null)}
+          onViewBookings={() => {
+            setBookingTarget(null);
+            setBookingsOpen(true);
+          }}
+        />
+      )}
+
+      {bookingsOpen && (
+        <MyBookingsModal
+          bookings={bookings}
+          onClose={() => setBookingsOpen(false)}
+          onCancelBooking={cancelDemoBooking}
+          onOpenDirections={openBookingDirections}
+        />
+      )}
     </div>
   );
 }
@@ -1356,6 +1469,7 @@ function PlaceDetails({
   coverage,
   onBack,
   onStartDirections,
+  onBook,
   handoffOrigin,
 }: {
   facility: FacilityWithHMO;
@@ -1365,6 +1479,8 @@ function PlaceDetails({
   coverage: { hmoId: string; planTier: string | null } | null;
   onBack: () => void;
   onStartDirections: (facility: FacilityWithHMO) => void;
+  /** Opens the booking dialog for one of this facility's walk-in services. */
+  onBook: (service: FacilityServiceOption) => void;
   /** Starting point to pre-fill in the Google Maps hand-off, when known. */
   handoffOrigin: LatLng | null;
 }) {
@@ -1460,6 +1576,12 @@ function PlaceDetails({
           <span className="sr-only"> for {facility.name} (opens in a new tab)</span>
         </a>
 
+        {/* Prototype: walk-in services that can be booked ahead. Verified
+            listings only; an unconfirmed one asks the patient to call first. */}
+        {facility.is_verified && (
+          <BookVisitSection facility={facility} coverage={coverage} onBook={onBook} />
+        )}
+
         {/* HMO network: the patient's standing here, then every accepted plan */}
         <section aria-label="HMO plan compatibility">
           <HmoNetwork facility={facility} hmos={hmos} coverage={coverage} />
@@ -1533,6 +1655,74 @@ function PlaceDetails({
         )}
       </div>
     </article>
+  );
+}
+
+/**
+ * "Book a Visit (Optional)": the facility's walk-in services with their
+ * price, or "₦0 · HMO Covered" where the patient's plan pays, and a Book
+ * button each. Prototype only; the prices are samples.
+ */
+function BookVisitSection({
+  facility,
+  coverage,
+  onBook,
+}: {
+  facility: FacilityWithHMO;
+  coverage: { hmoId: string; planTier: string | null } | null;
+  onBook: (service: FacilityServiceOption) => void;
+}) {
+  const services = getServicesForFacility(facility);
+  if (services.length === 0) return null;
+
+  return (
+    <section
+      aria-label="Book a visit"
+      className="rounded-lg border border-slate-200 dark:border-slate-700"
+    >
+      <div className="flex items-center gap-2 border-b border-slate-100 px-3 py-2 dark:border-slate-800">
+        <CalendarCheck className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+        <h3 className="text-sm font-semibold text-slate-800 dark:text-slate-100">
+          Book a Visit (Optional)
+        </h3>
+      </div>
+      <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+        {services.map((service) => {
+          const covered = isServiceHmoCovered(facility, service, coverage);
+          return (
+            <li key={service.id} className="flex items-center gap-3 px-3 py-2.5">
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-medium text-slate-900 dark:text-slate-100">{service.name}</p>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  {covered ? (
+                    <span className="font-semibold text-teal-700 dark:text-teal-300">
+                      {formatNaira(0)} · HMO Covered
+                    </span>
+                  ) : (
+                    <span className="font-semibold text-slate-700 dark:text-slate-200">
+                      {formatNaira(service.priceNgn)}
+                    </span>
+                  )}
+                  <span aria-hidden="true"> · </span>
+                  {service.durationLabel}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => onBook(service)}
+                className="inline-flex h-9 shrink-0 items-center justify-center rounded-md bg-emerald-600 px-3.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 dark:hover:bg-emerald-500 dark:focus-visible:ring-offset-slate-900"
+              >
+                Book
+                <span className="sr-only"> {service.name}</span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      <p className="border-t border-slate-100 px-3 py-2 text-[11px] leading-relaxed text-slate-500 dark:border-slate-800 dark:text-slate-400">
+        Prototype preview. Sample prices, not yet confirmed by this facility.
+      </p>
+    </section>
   );
 }
 
