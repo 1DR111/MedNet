@@ -48,6 +48,7 @@ import BottomNav, { BOTTOM_NAV_HEIGHT, type MobileTab } from '@/components/Botto
 import BottomSheet from '@/components/BottomSheet';
 import DirectionsPanel from '@/components/DirectionsPanel';
 import {
+  DepartmentBadge,
   SpecialtyPills,
   TYPE_META,
   VerificationBadge,
@@ -681,6 +682,8 @@ export default function DiscoveryDashboard({
   const facilityList = (
     <FacilityList
       facilities={visibleFacilities}
+      category={filters.facilityType ?? 'all'}
+      searchQuery={filters.searchQuery ?? ''}
       coverage={detailCoverage}
       coverageHmoName={detailHmoName}
       selectedFacilityId={selectedFacilityId}
@@ -1108,6 +1111,8 @@ function RecentsSection({
 
 function FacilityList({
   facilities,
+  category,
+  searchQuery,
   coverage,
   coverageHmoName,
   selectedFacilityId,
@@ -1116,6 +1121,10 @@ function FacilityList({
   onReset,
 }: {
   facilities: FacilityWithHMO[];
+  /** The active category chip, for the in-house department badge on each row. */
+  category: FacilityFilters['facilityType'];
+  /** The active search text; matching specialty tags come first on each row. */
+  searchQuery: string;
   /** The patient's active or saved plan, for the coverage badge on each row. */
   coverage: { hmoId: string; planTier: string | null } | null;
   coverageHmoName: string | null;
@@ -1155,6 +1164,8 @@ function FacilityList({
         <li key={facility.id} id={`facility-${facility.id}`}>
           <FacilityRow
             facility={facility}
+            category={category}
+            searchQuery={searchQuery}
             activeHmoId={coverage?.hmoId}
             activeHmoName={coverageHmoName}
             activePlanTier={coverage?.planTier}
@@ -1170,6 +1181,8 @@ function FacilityList({
 
 function FacilityRow({
   facility,
+  category,
+  searchQuery,
   activeHmoId,
   activeHmoName,
   activePlanTier,
@@ -1178,6 +1191,8 @@ function FacilityRow({
   onStartDirections,
 }: {
   facility: FacilityWithHMO;
+  category?: FacilityFilters['facilityType'];
+  searchQuery?: string;
   activeHmoId?: string | null;
   activeHmoName?: string | null;
   activePlanTier?: string | null;
@@ -1238,9 +1253,15 @@ function FacilityRow({
         </p>
         <p className="truncate text-xs text-slate-500 dark:text-slate-400">{facility.address}</p>
 
-        <SpecialtyPills specialties={facility.specialties} className="mt-1" />
+        <SpecialtyPills
+          specialties={facility.specialties}
+          category={category}
+          searchQuery={searchQuery}
+          className="mt-1"
+        />
 
         <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px]">
+          <DepartmentBadge facility={facility} category={category} size="xs" />
           {!facility.is_verified && <VerificationBadge verified={false} size="xs" />}
           {facility.is_open_24_7 && <MiniBadge tone="teal">Open 24/7</MiniBadge>}
           {facility.has_emergency_services && <MiniBadge tone="red">Emergency</MiniBadge>}

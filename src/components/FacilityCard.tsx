@@ -25,12 +25,22 @@ import {
   FACILITY_TYPE_INFO,
   describeCoverage,
   findHmoMatch,
+  inHouseDepartmentLabel,
+  orderSpecialties,
   type FacilityWithHMO,
 } from '@/lib/facilities';
 import type { FacilityType } from '@/types/database';
 
 export interface FacilityCardProps {
   facility: FacilityWithHMO;
+  /**
+   * The active category chip (`filters.facilityType`). A hospital or clinic
+   * listed under another category gets an in-house department badge, and its
+   * matching specialty tags come first.
+   */
+  selectedCategory?: FacilityType | 'all' | null;
+  /** The active search text; specialty tags that match it come first. */
+  searchQuery?: string | null;
   /** The patient's HMO, when an HMO filter or profile preference is active. */
   activeHmoId?: string | null;
   /** Display name of that HMO, for the coverage badges. */
@@ -91,6 +101,8 @@ export const TYPE_META: Record<FacilityType, { label: string; icon: typeof Build
 
 export default function FacilityCard({
   facility,
+  selectedCategory = null,
+  searchQuery = null,
   activeHmoId = null,
   activeHmoName = null,
   activePlanTier = null,
@@ -154,6 +166,7 @@ export default function FacilityCard({
               <TypeIcon className="h-3.5 w-3.5" aria-hidden="true" />
               {typeMeta.label}
             </span>
+            <DepartmentBadge facility={facility} category={selectedCategory} />
             {typeof facility.distance_km === 'number' && (
               <span className="text-slate-500 dark:text-slate-400">
                 {formatDistance(facility.distance_km)} away
@@ -187,8 +200,12 @@ export default function FacilityCard({
         </div>
       </dl>
 
-      {/* Specialties (first few; the details view lists them all) */}
-      <SpecialtyPills specialties={facility.specialties} />
+      {/* Specialties (first few, matching ones first; the details view lists them all) */}
+      <SpecialtyPills
+        specialties={facility.specialties}
+        category={selectedCategory}
+        searchQuery={searchQuery}
+      />
 
       {/* HMO compatibility */}
       <HmoCompatibility
@@ -404,29 +421,71 @@ export function HmoCompatibility({
 }
 
 /**
+ * Teal badge for a hospital or clinic listed under another category because
+ * it runs that department in house, e.g. "In-house Eye Care Dept" under the
+ * Eye Care chip. Renders nothing otherwise. `xs` is the size for list rows.
+ */
+export function DepartmentBadge({
+  facility,
+  category,
+  size = 'sm',
+}: {
+  facility: FacilityWithHMO;
+  category: FacilityType | 'all' | null | undefined;
+  size?: 'sm' | 'xs';
+}) {
+  const label = inHouseDepartmentLabel(facility, category);
+  if (!label) return null;
+  return (
+    <span
+      className={`inline-flex items-center gap-1 rounded-md bg-teal-50 font-medium text-teal-700 ring-1 ring-inset ring-teal-600/20 dark:bg-teal-500/10 dark:text-teal-300 dark:ring-teal-400/30 ${
+        size === 'xs' ? 'px-1.5 py-0.5 text-[11px]' : 'px-2 py-0.5 text-xs'
+      }`}
+    >
+      <Building2 className={size === 'xs' ? 'h-3 w-3' : 'h-3.5 w-3.5'} aria-hidden="true" />
+      {label}
+    </span>
+  );
+}
+
+const SPECIALTY_TAG =
+  'bg-slate-100 text-slate-600 ring-slate-900/5 dark:bg-slate-800 dark:text-slate-300 dark:ring-white/10';
+/** A tag that matches the active category or search: why this facility is listed. */
+const SPECIALTY_TAG_MATCHED =
+  'bg-teal-50 text-teal-700 ring-teal-600/20 dark:bg-teal-500/10 dark:text-teal-300 dark:ring-teal-400/30';
+
+/**
  * Subtle pills for a facility's specialties, capped at `limit` with a
- * "+n more" hint. Renders nothing when there are no specialties.
+ * "+n more" hint. With a `category` or `searchQuery`, the specialties that
+ * match come first and are tinted teal. Renders nothing when there are no
+ * specialties.
  */
 export function SpecialtyPills({
   specialties,
+  category = null,
+  searchQuery = null,
   limit = 3,
   className = '',
 }: {
   specialties: readonly string[] | null | undefined;
+  category?: FacilityType | 'all' | null;
+  searchQuery?: string | null;
   limit?: number;
   className?: string;
 }) {
-  const items = (specialties ?? []).map((item) => item.trim()).filter(Boolean);
+  const { items, matched } = orderSpecialties(specialties, { category, searchQuery });
   if (items.length === 0) return null;
   const shown = items.slice(0, limit);
   const hidden = items.length - shown.length;
 
   return (
     <ul aria-label="Specialties" className={`flex flex-wrap items-center gap-1.5 ${className}`}>
-      {shown.map((item) => (
+      {shown.map((item, index) => (
         <li
           key={item}
-          className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600 ring-1 ring-inset ring-slate-900/5 dark:bg-slate-800 dark:text-slate-300 dark:ring-white/10"
+          className={`rounded-md px-2 py-0.5 text-[11px] font-medium ring-1 ring-inset ${
+            index < matched ? SPECIALTY_TAG_MATCHED : SPECIALTY_TAG
+          }`}
         >
           {item}
         </li>

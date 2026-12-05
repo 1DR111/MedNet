@@ -95,11 +95,17 @@ export function isFacilityType(value: unknown): value is FacilityType {
 /** In-memory filter options understood by {@link filterFacilities}. */
 export interface FacilityFilters {
   /**
-   * Case-insensitive substring match against name, address, city, category
-   * label, and every specialty and service.
+   * Case-insensitive match against name, address, city, category label, and
+   * every specialty and service. Everyday words also find their medical
+   * names ("teeth" finds Dental, "bone" finds Orthopedics); see
+   * `SEARCH_SYNONYMS`.
    */
   searchQuery?: string;
-  /** Restrict to one facility type; `'all'` or `undefined` means no restriction. */
+  /**
+   * Restrict to one category; `'all'` or `undefined` means no restriction.
+   * Hospitals and clinics with that department in house match too; see
+   * {@link facilityMatchesCategory}.
+   */
   facilityType?: FacilityType | 'all';
   /** Only facilities that list this HMO. `null` or `undefined` means any. */
   hmoId?: string | null;
@@ -234,31 +240,225 @@ export function findHmoMatch(
 /*                                  Filtering                                 */
 /* -------------------------------------------------------------------------- */
 
+/** Keywords this short must match a whole word: "ent" is not in "dental". */
+const WHOLE_WORD_LENGTH = 3;
+
+const keywordPatterns = new Map<string, RegExp>();
+
+/**
+ * Matches `keyword` at the start of a word in lower-cased text, so
+ * "ophthalmolog" finds "Ophthalmology (Eye Care)" while "ent" finds
+ * "ENT (Ear, Nose & Throat)" but not "Dental" or "Outpatient".
+ */
+function keywordPattern(keyword: string): RegExp {
+  let pattern = keywordPatterns.get(keyword);
+  if (!pattern) {
+    const escaped = keyword.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const wholeWord = keyword.length <= WHOLE_WORD_LENGTH ? '(?![a-z0-9])' : '';
+    pattern = new RegExp(`(^|[^a-z0-9])${escaped}${wholeWord}`);
+    keywordPatterns.set(keyword, pattern);
+  }
+  return pattern;
+}
+
+/** True when `text` mentions any of `keywords`, case-insensitively. */
+function mentions(text: string, keywords: readonly string[]): boolean {
+  const lower = text.toLowerCase();
+  return keywords.some((keyword) => keywordPattern(keyword).test(lower));
+}
+
+/** What a facility treats and offers: its specialties, then its services. */
+function capabilitiesOf(facility: Pick<Facility, 'specialties' | 'services'>): string[] {
+  return [...(facility.specialties ?? []), ...(facility.services ?? [])];
+}
+
+/**
+ * Words in a hospital's or clinic's specialties and services that show it
+ * runs a department of another category in house. Categories without a row
+ * (hospital, clinic, pharmacy) match by type only.
+ */
+const CATEGORY_KEYWORDS: Partial<Record<FacilityType, readonly string[]>> = {
+  eye: ['eye', 'ophthalmolog', 'optometr', 'optical', 'vision'],
+  dental: ['dental', 'dentist', 'orthodont', 'maxillofacial', 'oral'],
+  specialist: [
+    'ent',
+    'ear, nose',
+    'cardiology',
+    'orthopedic',
+    'orthopaedic',
+    'neurology',
+    'urology',
+    'oncology',
+    'fertility',
+    'ivf',
+    'endoscopy',
+  ],
+  laboratory: [
+    'radiology',
+    'mri',
+    'ct scan',
+    'diagnostics & imaging',
+    'diagnostic imaging',
+    'molecular',
+  ],
+};
+
+/** Scanner keywords: a hospital is only said to have CT or MRI when it lists one. */
+const SCANNER_KEYWORDS = ['mri', 'ct scan'] as const;
+
+/**
+ * Whether a facility belongs under a category chip. A facility of that type
+ * always does. A hospital or clinic also does when its specialties or
+ * services show the department in house, so "Eye Care" lists the eye clinics
+ * and the multi-specialty hospitals with an ophthalmology unit.
+ */
+export function facilityMatchesCategory(
+  facility: Pick<FacilityWithHMO, 'type' | 'specialties' | 'services'>,
+  category: FacilityType,
+): boolean {
+  if (facility.type === category) return true;
+  if (facility.type !== 'hospital' && facility.type !== 'clinic') return false;
+  const keywords = CATEGORY_KEYWORDS[category];
+  if (!keywords) return false;
+  return capabilitiesOf(facility).some((item) => mentions(item, keywords));
+}
+
+/**
+ * The badge for a hospital or clinic listed under another category because
+ * of an in-house department, e.g. "In-house Eye Care Dept". `null` when the
+ * facility is of that category itself, or does not match it.
+ */
+export function inHouseDepartmentLabel(
+  facility: Pick<FacilityWithHMO, 'type' | 'specialties' | 'services'>,
+  category: FacilityType | 'all' | null | undefined,
+): string | null {
+  if (!category || category === 'all' || facility.type === category) return null;
+  if (!facilityMatchesCategory(facility, category)) return null;
+  switch (category) {
+    case 'eye':
+      return 'In-house Eye Care Dept';
+    case 'dental':
+      return 'In-house Dental Dept';
+    case 'specialist':
+      return facility.type === 'hospital' ? 'Multi-Specialty Hospital' : 'In-house Specialist Care';
+    case 'laboratory':
+      return capabilitiesOf(facility).some((item) => mentions(item, SCANNER_KEYWORDS))
+        ? 'In-house CT / MRI & Lab'
+        : 'In-house Diagnostics & Imaging';
+    default:
+      return null;
+  }
+}
+
+/**
+ * Everyday words mapped to the medical names facilities list. A query
+ * containing one of `terms` as a word also matches any specialty or service
+ * that mentions one of `needles`.
+ */
+const SEARCH_SYNONYMS: readonly { terms: readonly string[]; needles: readonly string[] }[] = [
+  {
+    terms: ['eye', 'eyes', 'optical', 'glasses', 'vision'],
+    needles: ['eye', 'ophthalmolog', 'optometr', 'optical'],
+  },
+  {
+    terms: ['dentist', 'dentists', 'teeth', 'tooth'],
+    needles: ['dental', 'dentist', 'orthodont'],
+  },
+  { terms: ['ent', 'ear', 'ears', 'nose', 'throat'], needles: ['ent', 'ear, nose'] },
+  { terms: ['bone', 'bones', 'fracture', 'fractures'], needles: ['orthopedic', 'orthopaedic'] },
+  {
+    terms: ['child', 'children', 'kid', 'kids', 'baby', 'babies'],
+    needles: ['pediatric', 'paediatric'],
+  },
+];
+
+/** A parsed search query. */
+interface SearchMatcher {
+  /** Whether a name, address, label, specialty or service matches the query itself. */
+  matchesText: (text: string) => boolean;
+  /** Whether a specialty or service matches a synonym of the query. */
+  matchesSynonym: (text: string) => boolean;
+}
+
+/**
+ * Parses a search query; `null` when it is empty. Queries of up to three
+ * letters match at the start of a word, so "ent" finds ENT departments
+ * rather than every "Dental" and "Outpatient"; longer ones match anywhere.
+ */
+function createSearchMatcher(rawQuery: string | null | undefined): SearchMatcher | null {
+  const query = (rawQuery ?? '').trim().toLowerCase();
+  if (!query) return null;
+
+  const wordStart =
+    query.length <= WHOLE_WORD_LENGTH
+      ? new RegExp(`(^|[^a-z0-9])${query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`)
+      : null;
+  const words = query.split(/[^a-z0-9]+/).filter(Boolean);
+  const needles = SEARCH_SYNONYMS.filter((group) =>
+    group.terms.some((term) => words.includes(term)),
+  ).flatMap((group) => group.needles);
+
+  return {
+    matchesText: (text) => {
+      const lower = text.toLowerCase();
+      return wordStart ? wordStart.test(lower) : lower.includes(query);
+    },
+    matchesSynonym: (text) => needles.length > 0 && mentions(text, needles),
+  };
+}
+
+/**
+ * A facility's specialties with the ones that explain why it is listed first:
+ * those matching the active category's department keywords or the search
+ * query. `matched` is how many of the leading items matched.
+ */
+export function orderSpecialties(
+  specialties: readonly string[] | null | undefined,
+  options: { category?: FacilityType | 'all' | null; searchQuery?: string | null } = {},
+): { items: string[]; matched: number } {
+  const items = (specialties ?? []).map((item) => item.trim()).filter(Boolean);
+  const keywords =
+    options.category && options.category !== 'all' ? (CATEGORY_KEYWORDS[options.category] ?? []) : [];
+  const search = createSearchMatcher(options.searchQuery);
+  if (keywords.length === 0 && !search) return { items, matched: 0 };
+
+  const isMatch = (item: string) =>
+    mentions(item, keywords) ||
+    (search !== null && (search.matchesText(item) || search.matchesSynonym(item)));
+  const matching = items.filter(isMatch);
+  return { items: [...matching, ...items.filter((item) => !isMatch(item))], matched: matching.length };
+}
+
 /**
  * Filters facilities in memory. Pure: never mutates its inputs and returns a
  * new array. Every filter is optional; unset filters are ignored.
+ *
+ * Under a category with in-house matches (Eye Care, Dental, Specialist,
+ * Labs) the dedicated facilities of that type come first, then the hospitals
+ * and clinics with the department; each group keeps its incoming order.
  */
 export function filterFacilities(
   facilities: readonly FacilityWithHMO[],
   filters: FacilityFilters,
 ): FacilityWithHMO[] {
-  const query = (filters.searchQuery ?? '').trim().toLowerCase();
+  const search = createSearchMatcher(filters.searchQuery);
   const type = filters.facilityType && filters.facilityType !== 'all' ? filters.facilityType : null;
   const hmoId = (filters.hmoId ?? '').trim() || null;
   const planTier = normaliseTier(filters.planTier) || null;
   const only24Hours = filters.only24Hours === true;
   const onlyEmergency = filters.onlyEmergency === true;
 
-  return facilities.filter((facility) => {
-    if (type && facility.type !== type) return false;
+  const matched = facilities.filter((facility) => {
+    if (type && !facilityMatchesCategory(facility, type)) return false;
     if (only24Hours && !facility.is_open_24_7) return false;
     if (onlyEmergency && !facility.has_emergency_services) return false;
 
-    if (query) {
+    if (search) {
       // "Galadimawa", "Dental", "Eye" or "Ultrasound" should find a facility
       // by where it is, what kind it is, what it treats and what it offers,
       // not only by what it is called.
       const info = FACILITY_TYPE_INFO[facility.type];
+      const capabilities = capabilitiesOf(facility);
       const haystack = [
         facility.name,
         facility.address,
@@ -266,16 +466,23 @@ export function filterFacilities(
         info.label,
         info.plural,
         ...info.terms,
-        ...(facility.specialties ?? []),
-        ...(facility.services ?? []),
+        ...capabilities,
       ];
-      if (!haystack.some((field) => field.toLowerCase().includes(query))) return false;
+      if (!haystack.some(search.matchesText) && !capabilities.some(search.matchesSynonym)) {
+        return false;
+      }
     }
 
     if ((hmoId || planTier) && !findHmoMatch(facility, hmoId, planTier)) return false;
 
     return true;
   });
+
+  if (!type || !CATEGORY_KEYWORDS[type]) return matched;
+  return [
+    ...matched.filter((facility) => facility.type === type),
+    ...matched.filter((facility) => facility.type !== type),
+  ];
 }
 
 /* -------------------------------------------------------------------------- */

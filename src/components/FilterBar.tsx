@@ -74,6 +74,17 @@ const TYPE_ICONS: Record<FacilityType, typeof Building2> = {
   specialist: HeartPulse,
 };
 
+/**
+ * Tooltips for the chips that also list hospitals and clinics with the
+ * department in house, so a patient knows why a hospital shows under them.
+ */
+const CATEGORY_HINTS: Partial<Record<FacilityType, string>> = {
+  laboratory: 'Laboratories, and hospitals with in-house imaging',
+  dental: 'Dental clinics, and hospitals with a dental department',
+  eye: 'Eye clinics, and hospitals with an eye department',
+  specialist: 'Specialist centres, and multi-specialty hospitals',
+};
+
 /** Filters with every dimension switched off; used by "Clear all". */
 export const EMPTY_FILTERS: FacilityFilters = {
   searchQuery: '',
@@ -364,6 +375,7 @@ export default function FilterBar({
                 active={active}
                 onClick={() => update({ facilityType: active ? 'all' : type })}
                 icon={<Icon className="h-4 w-4" aria-hidden="true" />}
+                title={CATEGORY_HINTS[type]}
               >
                 {FACILITY_TYPE_INFO[type].plural}
               </Chip>
