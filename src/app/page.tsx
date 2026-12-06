@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import DiscoveryDashboard from '@/components/DiscoveryDashboard';
+import { fetchFacilityConfirmations } from '@/lib/confirmations';
 import { fetchFacilitiesWithHMOs, getHmos } from '@/lib/facilities';
 import { createClient } from '@/lib/supabase/server';
 import type { PatientProfile } from '@/types/database';
@@ -12,10 +13,15 @@ export const metadata: Metadata = {
 
 /**
  * Discovery home. Loads everything the dashboard needs on the server so the
- * first paint already has facilities, HMOs and the signed-in patient's
- * coverage. Calling `cookies()` through the server client makes this route
+ * first paint already has facilities, HMOs, community reports and the
+ * signed-in patient's coverage. Calling `cookies()` through the server client makes this route
  * dynamic, which is what an authenticated dashboard needs.
  */
+/** The moment this request is rendered; the client hydrates "Open now" from it. */
+function renderTime(): number {
+  return Date.now();
+}
+
 export default async function Home() {
   const supabase = await createClient();
 
@@ -23,9 +29,11 @@ export default async function Home() {
     data: { user },
   } = await supabase.auth.getUser();
 
-  const [facilities, hmos, profileResult] = await Promise.all([
+  const [facilities, hmos, confirmations, profileResult] = await Promise.all([
     fetchFacilitiesWithHMOs(supabase),
     getHmos(supabase),
+    // Never throws: without reports the map simply shows no freshness lines.
+    fetchFacilityConfirmations(supabase),
     user
       ? supabase
           .from('patient_profiles')
@@ -47,6 +55,8 @@ export default async function Home() {
       hmos={hmos}
       patientProfile={patientProfile}
       initialSignedIn={user !== null}
+      initialConfirmations={confirmations}
+      serverNow={renderTime()}
     />
   );
 }

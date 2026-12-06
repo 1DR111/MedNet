@@ -17,6 +17,7 @@ import {
   ShieldCheck,
   Smile,
   Stethoscope,
+  SunMoon,
   X,
 } from 'lucide-react';
 import {
@@ -91,6 +92,7 @@ export const EMPTY_FILTERS: FacilityFilters = {
   facilityType: 'all',
   hmoId: null,
   planTier: null,
+  onlyOpenNow: false,
   only24Hours: false,
   onlyEmergency: false,
 };
@@ -165,6 +167,7 @@ export default function FilterBar({
   const facilityType = filters.facilityType ?? 'all';
   const hmoId = filters.hmoId ?? '';
   const planTier = filters.planTier ?? '';
+  const onlyOpenNow = filters.onlyOpenNow === true;
   const only24Hours = filters.only24Hours === true;
   const onlyEmergency = filters.onlyEmergency === true;
 
@@ -411,9 +414,17 @@ export default function FilterBar({
           </Chip>
 
           <Chip
+            active={onlyOpenNow}
+            onClick={() => update({ onlyOpenNow: !onlyOpenNow })}
+            icon={<Clock className="h-4 w-4" aria-hidden="true" />}
+            title="Only show facilities that are open right now (West Africa Time)"
+          >
+            Open Now
+          </Chip>
+          <Chip
             active={only24Hours}
             onClick={() => update({ only24Hours: !only24Hours })}
-            icon={<Clock className="h-4 w-4" aria-hidden="true" />}
+            icon={<SunMoon className="h-4 w-4" aria-hidden="true" />}
           >
             Open 24/7
           </Chip>

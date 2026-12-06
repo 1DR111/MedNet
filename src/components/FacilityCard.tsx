@@ -5,6 +5,7 @@ import {
   Ambulance,
   BadgeCheck,
   Building2,
+  CircleCheck,
   CircleDashed,
   Clock,
   Eye,
@@ -18,8 +19,10 @@ import {
   ShieldCheck,
   Smile,
   Stethoscope,
+  TriangleAlert,
   Wallet,
 } from 'lucide-react';
+import { freshnessLine, type FacilityConfirmationSummary } from '@/lib/confirmations';
 import {
   ALL_TIERS_WILDCARD,
   FACILITY_TYPE_INFO,
@@ -29,6 +32,7 @@ import {
   orderSpecialties,
   type FacilityWithHMO,
 } from '@/lib/facilities';
+import { computeFacilityOpenStatus, formatOpenStatus, type FacilityOpenStatus } from '@/lib/hours';
 import type { FacilityType } from '@/types/database';
 
 export interface FacilityCardProps {
@@ -47,6 +51,13 @@ export interface FacilityCardProps {
   activeHmoName?: string | null;
   /** The patient's plan name, when a plan filter or profile preference is active. */
   activePlanTier?: string | null;
+  /**
+   * What patients have reported about this facility. Leave out (or pass
+   * `null`) when there are no reports: the card then shows no freshness line.
+   */
+  confirmationSummary?: FacilityConfirmationSummary | null;
+  /** The moment the open status and "2h ago" are worked out for; defaults to the present. */
+  now?: Date;
   /** Highlights the card, e.g. when its marker is focused on the map. */
   isSelected?: boolean;
   /** Called when the card is activated; the map step will use this to pan. */
@@ -106,6 +117,8 @@ export default function FacilityCard({
   activeHmoId = null,
   activeHmoName = null,
   activePlanTier = null,
+  confirmationSummary = null,
+  now,
   isSelected = false,
   onSelect,
   onStartDirections,
@@ -113,6 +126,11 @@ export default function FacilityCard({
 }: FacilityCardProps) {
   const typeMeta = TYPE_META[facility.type];
   const TypeIcon = typeMeta.icon;
+  const openStatus = computeFacilityOpenStatus(
+    facility,
+    confirmationSummary?.recentClosedReports24h ?? 0,
+    now,
+  );
 
   const phoneHref = facility.phone ? `tel:${facility.phone.replace(/[^\d+]/g, '')}` : null;
 
@@ -189,8 +207,17 @@ export default function FacilityCard({
           <dt className="sr-only">Operating hours</dt>
           <Clock className="mt-0.5 h-4 w-4 shrink-0 text-slate-400 dark:text-slate-500" aria-hidden="true" />
           <dd className="flex flex-wrap items-center gap-2">
-            <span>{facility.operating_hours}</span>
-            {facility.is_open_24_7 && <Badge tone="teal">Open 24/7</Badge>}
+            <OpenStatusBadge status={openStatus} />
+            {openStatus.hasClosedCaution && <ClosedCautionTag />}
+            {/* The live badge says it all for a 24/7 facility; otherwise the listed hours follow. */}
+            {!facility.is_open_24_7 && (
+              <span>
+                {facility.operating_hours?.trim() || 'Hours unconfirmed'}
+                {openStatus.confidence === 'fallback' && (
+                  <span className="text-slate-500 dark:text-slate-400"> · {openStatus.detailLabel}</span>
+                )}
+              </span>
+            )}
             {facility.has_emergency_services && (
               <Badge tone="red" icon={<Ambulance className="h-3.5 w-3.5" aria-hidden="true" />}>
                 Emergency services
@@ -199,6 +226,9 @@ export default function FacilityCard({
           </dd>
         </div>
       </dl>
+
+      {/* What patients reported most recently; nothing when there are no reports */}
+      <FreshnessNote summary={confirmationSummary} now={now} className="text-xs" />
 
       {/* Specialties (first few, matching ones first; the details view lists them all) */}
       <SpecialtyPills
@@ -293,6 +323,91 @@ export function VerificationBadge({
         and plans before visiting.
       </span>
     </span>
+  );
+}
+
+const OPEN_BADGE =
+  'bg-emerald-50 text-emerald-700 ring-emerald-600/20 dark:bg-emerald-500/10 dark:text-emerald-300 dark:ring-emerald-400/30';
+const CLOSED_BADGE =
+  'bg-slate-100 text-slate-600 ring-slate-500/20 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-500/30';
+const CAUTION_BADGE =
+  'bg-amber-50 text-amber-700 ring-amber-600/20 dark:bg-amber-500/10 dark:text-amber-300 dark:ring-amber-400/30';
+
+/**
+ * Live status in West Africa Time: "Open 24/7" or "Open now · Closes 10:00 PM"
+ * in emerald, "Closed · Opens 8:00 AM" in slate. Renders nothing when the
+ * facility has no structured hours. `xs` is the size for list rows.
+ */
+export function OpenStatusBadge({
+  status,
+  size = 'sm',
+}: {
+  status: FacilityOpenStatus;
+  size?: 'sm' | 'xs';
+}) {
+  const text = formatOpenStatus(status);
+  if (!text) return null;
+  return (
+    <span
+      className={`inline-flex items-center gap-1 rounded-md font-medium ring-1 ring-inset ${
+        size === 'xs' ? 'px-1.5 py-0.5 text-[11px]' : 'px-2 py-0.5 text-xs'
+      } ${status.isOpen ? OPEN_BADGE : CLOSED_BADGE}`}
+    >
+      <Clock className={size === 'xs' ? 'h-3 w-3' : 'h-3.5 w-3.5'} aria-hidden="true" />
+      {text}
+    </span>
+  );
+}
+
+/** Amber tag: patients reported the facility closed during its listed hours in the last day. */
+export function ClosedCautionTag({ size = 'sm' }: { size?: 'sm' | 'xs' }) {
+  return (
+    <span
+      title="Patients reported this facility closed during its listed hours in the last 24 hours. Call before you go."
+      className={`inline-flex items-center gap-1 rounded-md font-medium ring-1 ring-inset ${
+        size === 'xs' ? 'px-1.5 py-0.5 text-[11px]' : 'px-2 py-0.5 text-xs'
+      } ${CAUTION_BADGE}`}
+    >
+      <TriangleAlert className={size === 'xs' ? 'h-3 w-3' : 'h-3.5 w-3.5'} aria-hidden="true" />
+      Reported closed recently
+    </span>
+  );
+}
+
+/**
+ * One line from real patient reports, e.g. "Phone confirmed 2h ago". Renders
+ * nothing when the facility has no reports; there is no placeholder.
+ */
+export function FreshnessNote({
+  summary,
+  now,
+  className = 'text-[11px]',
+}: {
+  summary: FacilityConfirmationSummary | null | undefined;
+  now?: Date;
+  className?: string;
+}) {
+  const line = freshnessLine(summary, now);
+  if (!line) return null;
+  const positive = line.tone === 'positive';
+  const Icon = positive ? CircleCheck : TriangleAlert;
+  return (
+    <p
+      className={`flex items-start gap-1 ${
+        positive ? 'text-slate-600 dark:text-slate-300' : 'text-amber-700 dark:text-amber-300'
+      } ${className}`}
+    >
+      <Icon
+        className={`mt-px h-3.5 w-3.5 shrink-0 ${
+          positive ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'
+        }`}
+        aria-hidden="true"
+      />
+      <span>
+        {line.text}
+        <span className="sr-only">, reported by a patient</span>
+      </span>
+    </p>
   );
 }
 
@@ -507,12 +622,11 @@ function Badge({
   icon,
   children,
 }: {
-  tone: 'teal' | 'red';
+  tone: 'red';
   icon?: ReactNode;
   children: ReactNode;
 }) {
   const tones = {
-    teal: 'bg-teal-50 text-teal-700 ring-teal-600/20 dark:bg-teal-500/10 dark:text-teal-300 dark:ring-teal-400/30',
     red: 'bg-red-50 text-red-700 ring-red-600/20 dark:bg-red-500/10 dark:text-red-300 dark:ring-red-400/30',
   } as const;
   return (

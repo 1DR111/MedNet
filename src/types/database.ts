@@ -133,6 +133,20 @@ export interface FacilityHmo {
 }
 
 /* -------------------------------------------------------------------------- */
+/*                                Opening hours                               */
+/* -------------------------------------------------------------------------- */
+
+/** Day of the week as keyed in `facilities.opening_hours`. */
+export type WeekdayKey = 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun';
+
+/**
+ * Structured weekly hours in West Africa Time, stored as JSON in
+ * `facilities.opening_hours`. Times are 24-hour `HH:mm`. A day set to `null`
+ * (or left out) is closed. `src/lib/hours.ts` turns this into a live status.
+ */
+export type OpeningHoursMap = Partial<Record<WeekdayKey, { open: string; close: string } | null>>;
+
+/* -------------------------------------------------------------------------- */
 /*                                 Facilities                                 */
 /* -------------------------------------------------------------------------- */
 
@@ -167,6 +181,13 @@ export interface Facility {
    * e.g. `'24/7'` or `'Mon-Sat: 8:00 AM - 8:00 PM'`.
    */
   operating_hours: string;
+  /**
+   * Structured weekly hours, when the facility has them. `null` or absent
+   * means only the free-text {@link Facility.operating_hours} is known.
+   */
+  opening_hours?: OpeningHoursMap | null;
+  /** WhatsApp number for the front desk, if it differs from or adds to `phone`. */
+  whatsapp_phone?: string | null;
   /** Whether the facility operates around the clock. */
   is_open_24_7: boolean;
   /** Whether the facility offers emergency services. */
@@ -202,6 +223,35 @@ export interface Facility {
   distance_km?: number;
   /** ISO 8601 timestamp of when the row was created. */
   created_at?: string;
+}
+
+/* -------------------------------------------------------------------------- */
+/*                           Community confirmations                          */
+/* -------------------------------------------------------------------------- */
+
+/** What a patient reported about a facility after calling or visiting it. */
+export type ConfirmationKind =
+  | 'phone_worked'
+  | 'phone_wrong'
+  | 'hmo_accepted'
+  | 'hmo_rejected'
+  | 'closed_when_listed_open';
+
+/** One row of `facility_confirmations`: a single report from one patient. */
+export interface FacilityConfirmation {
+  /** Primary key. */
+  id: string;
+  /** Foreign key to {@link Facility.id}. */
+  facility_id: string;
+  /** The signed-in patient who reported it, or `null` for a guest. */
+  user_id: string | null;
+  kind: ConfirmationKind;
+  /** The HMO an `hmo_accepted` or `hmo_rejected` report is about, when known. */
+  hmo_id: string | null;
+  /** The plan that report is about, when known. */
+  plan_tier: string | null;
+  /** ISO 8601 timestamp of when the report was made. */
+  created_at: string;
 }
 
 /* -------------------------------------------------------------------------- */

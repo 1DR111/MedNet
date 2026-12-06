@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { FALLBACK_PLAN_DETAILS } from '@/lib/hmoCatalog';
+import { computeFacilityOpenStatus } from '@/lib/hours';
 import type { Facility, FacilityType, Hmo, HmoPlanDetail, PlanTier } from '@/types/database';
 
 /* -------------------------------------------------------------------------- */
@@ -114,6 +115,12 @@ export interface FacilityFilters {
    * `hmoId` is not set) contain this plan exactly, or the `'All'` wildcard.
    */
   planTier?: string | null;
+  /**
+   * Only facilities open at this moment in West Africa Time: open 24/7, or
+   * inside their structured opening hours. Facilities whose hours are not
+   * structured are left out, since they cannot be shown to be open.
+   */
+  onlyOpenNow?: boolean;
   /** Only facilities open around the clock. */
   only24Hours?: boolean;
   /** Only facilities with emergency services. */
@@ -436,20 +443,26 @@ export function orderSpecialties(
  * Under a category with in-house matches (Eye Care, Dental, Specialist,
  * Labs) the dedicated facilities of that type come first, then the hospitals
  * and clinics with the department; each group keeps its incoming order.
+ *
+ * `now` is the moment `onlyOpenNow` is judged at; pass the screen's clock so
+ * the list and the "Open now" badges agree.
  */
 export function filterFacilities(
   facilities: readonly FacilityWithHMO[],
   filters: FacilityFilters,
+  now: Date = new Date(),
 ): FacilityWithHMO[] {
   const search = createSearchMatcher(filters.searchQuery);
   const type = filters.facilityType && filters.facilityType !== 'all' ? filters.facilityType : null;
   const hmoId = (filters.hmoId ?? '').trim() || null;
   const planTier = normaliseTier(filters.planTier) || null;
+  const onlyOpenNow = filters.onlyOpenNow === true;
   const only24Hours = filters.only24Hours === true;
   const onlyEmergency = filters.onlyEmergency === true;
 
   const matched = facilities.filter((facility) => {
     if (type && !facilityMatchesCategory(facility, type)) return false;
+    if (onlyOpenNow && computeFacilityOpenStatus(facility, 0, now).isOpen !== true) return false;
     if (only24Hours && !facility.is_open_24_7) return false;
     if (onlyEmergency && !facility.has_emergency_services) return false;
 

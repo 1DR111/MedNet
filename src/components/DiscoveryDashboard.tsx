@@ -50,12 +50,21 @@ import BottomNav, { BOTTOM_NAV_HEIGHT, type MobileTab } from '@/components/Botto
 import BottomSheet from '@/components/BottomSheet';
 import DirectionsPanel from '@/components/DirectionsPanel';
 import {
+  ClosedCautionTag,
   DepartmentBadge,
+  FreshnessNote,
+  OpenStatusBadge,
   SpecialtyPills,
   TYPE_META,
   VerificationBadge,
   formatDistance,
 } from '@/components/FacilityCard';
+import {
+  DeskVerification,
+  PostCallPrompt,
+  type ReportedPlan,
+  type SubmitConfirmation,
+} from '@/components/FacilityConfirmations';
 import HmoNetwork from '@/components/HmoNetwork';
 import type { FocusPadding } from '@/components/FacilityMap';
 import FilterBar, { EMPTY_FILTERS } from '@/components/FilterBar';
@@ -72,6 +81,15 @@ import {
   type DemoBooking,
   type FacilityServiceOption,
 } from '@/lib/bookings';
+import { useNow } from '@/lib/clock';
+import {
+  CONFIRMATION_KINDS,
+  ConfirmationError,
+  describeConfirmations,
+  submitFacilityConfirmation,
+  summarizeConfirmationsByFacility,
+  type FacilityConfirmationSummary,
+} from '@/lib/confirmations';
 import { clearSavedCoverage, useSavedCoverage, type SavedCoverage } from '@/lib/coverage';
 import {
   ABUJA_PRESETS,
@@ -90,6 +108,7 @@ import {
   type FacilityWithHMO,
 } from '@/lib/facilities';
 import { haversineKm, type LatLng } from '@/lib/geolocation';
+import { computeFacilityOpenStatus, describeWeeklySchedule, type FacilityOpenStatus } from '@/lib/hours';
 import { DESKTOP_QUERY, TALL_QUERY, useMediaQuery } from '@/lib/media';
 import {
   clearRecents,
@@ -102,7 +121,13 @@ import {
 } from '@/lib/recents';
 import { dismissSplash, useSplashDismissed } from '@/lib/splash';
 import { createClient } from '@/lib/supabase/client';
-import type { Facility, Hmo, PatientProfile } from '@/types/database';
+import type {
+  ConfirmationKind,
+  Facility,
+  FacilityConfirmation,
+  Hmo,
+  PatientProfile,
+} from '@/types/database';
 
 /* -------------------------------------------------------------------------- */
 /*                               Map (client-only)                            */
@@ -211,6 +236,7 @@ function filtersEqual(a: FacilityFilters, b: FacilityFilters): boolean {
     (a.facilityType ?? 'all') === (b.facilityType ?? 'all') &&
     (a.hmoId ?? null) === (b.hmoId ?? null) &&
     (a.planTier ?? null) === (b.planTier ?? null) &&
+    (a.onlyOpenNow === true) === (b.onlyOpenNow === true) &&
     (a.only24Hours === true) === (b.only24Hours === true) &&
     (a.onlyEmergency === true) === (b.onlyEmergency === true)
   );
@@ -225,6 +251,7 @@ function describeFilters(filters: FacilityFilters, hmos: Hmo[]): string {
   if (hmoName || filters.planTier) {
     parts.push([hmoName ?? 'Any HMO', filters.planTier ?? ''].filter(Boolean).join(' '));
   }
+  if (filters.onlyOpenNow) parts.push('Open now');
   if (filters.only24Hours) parts.push('Open 24/7');
   if (filters.onlyEmergency) parts.push('Emergency');
   return parts.join(' · ');
@@ -253,6 +280,10 @@ export interface DiscoveryDashboardProps {
   patientProfile: PatientProfile | null;
   /** Whether the server saw a signed-in user; signed-in patients never meet the welcome screen. */
   initialSignedIn: boolean;
+  /** Community reports loaded with the page, newest first; empty when there are none. */
+  initialConfirmations: FacilityConfirmation[];
+  /** `Date.now()` on the server at render, so "Open now" hydrates to the same answer. */
+  serverNow: number;
 }
 
 export default function DiscoveryDashboard({
@@ -260,6 +291,8 @@ export default function DiscoveryDashboard({
   hmos,
   patientProfile,
   initialSignedIn,
+  initialConfirmations,
+  serverNow,
 }: DiscoveryDashboardProps) {
   const router = useRouter();
 
@@ -287,6 +320,14 @@ export default function DiscoveryDashboard({
     service: FacilityServiceOption;
   } | null>(null);
   const [bookingsOpen, setBookingsOpen] = useState(false);
+  /** Community reports; a new one is added here the moment it is saved. */
+  const [confirmations, setConfirmations] = useState<FacilityConfirmation[]>(initialConfirmations);
+  /** `facilityId:kind` for each report made in this visit, so none is sent twice. */
+  const [submittedReports, setSubmittedReports] = useState<ReadonlySet<string>>(() => new Set());
+  /** The facility whose Call button was just used; its details ask whether the number worked. */
+  const [recentlyCalledFacilityId, setRecentlyCalledFacilityId] = useState<string | null>(null);
+  /** The time, to the minute: open status and "2h ago" follow it. */
+  const now = useNow(serverNow);
 
   // The server passes the profile it saw; the client re-checks on mount so a
   // stale or missing cookie read never hides a saved plan.
@@ -335,7 +376,16 @@ export default function DiscoveryDashboard({
       .sort((a, b) => (a.distance_km ?? 0) - (b.distance_km ?? 0));
   }, [initialFacilities, userLocation]);
 
-  const visibleFacilities = useMemo(() => filterFacilities(facilities, filters), [facilities, filters]);
+  const visibleFacilities = useMemo(
+    () => filterFacilities(facilities, filters, now),
+    [facilities, filters, now],
+  );
+
+  // Only facilities with at least one real report have an entry.
+  const confirmationSummaries = useMemo(
+    () => summarizeConfirmationsByFacility(confirmations, hmos, now),
+    [confirmations, hmos, now],
+  );
 
   const selectedFacility = selectedFacilityId
     ? (facilities.find((facility) => facility.id === selectedFacilityId) ?? null)
@@ -394,14 +444,18 @@ export default function DiscoveryDashboard({
   const detailHmoName = detailCoverage
     ? (hmos.find((hmo) => hmo.id === detailCoverage.hmoId)?.name ?? null)
     : null;
-  // "AVON · Life Plus" when that plan pays for the service being booked.
+  // "AVON · Life Plus": the plan a covered booking is charged to.
+  const detailCoverageLabel = detailCoverage
+    ? [detailHmoName ? shortHmoName(detailHmoName) : 'Your HMO', detailCoverage.planTier ?? '']
+        .filter(Boolean)
+        .join(' · ')
+    : null;
+  // Set only when that plan pays for the service being booked.
   const bookingHmoLabel =
     bookingTarget &&
     detailCoverage &&
     isServiceHmoCovered(bookingTarget.facility, bookingTarget.service, detailCoverage)
-      ? [detailHmoName ? shortHmoName(detailHmoName) : 'Your HMO', detailCoverage.planTier ?? '']
-          .filter(Boolean)
-          .join(' · ')
+      ? detailCoverageLabel
       : null;
 
   // Map overlays for directions: a chosen starting point (other than the
@@ -644,6 +698,43 @@ export default function DiscoveryDashboard({
     });
   }
 
+  /**
+   * Saves a one-tap report and shows it at once. An HMO report carries the
+   * plan the patient presented (their own, or the one picked in the report
+   * section). Rejects when the report was not saved; a report already made in
+   * this visit is not sent again.
+   */
+  async function submitConfirmation(
+    facilityId: string,
+    kind: ConfirmationKind,
+    plan?: ReportedPlan,
+  ) {
+    const key = `${facilityId}:${kind}`;
+    if (submittedReports.has(key)) return;
+    const supabase = createClient();
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+    try {
+      const row = await submitFacilityConfirmation(supabase, {
+        facility_id: facilityId,
+        user_id: session?.user.id ?? null,
+        kind,
+        hmo_id: plan?.hmoId ?? null,
+        plan_tier: plan?.planTier ?? null,
+      });
+      setConfirmations((current) => [row, ...current]);
+      setSubmittedReports((current) => new Set(current).add(key));
+    } catch (error) {
+      // The server already has this report from this patient today, so the
+      // button reads as done; the caller still hears why nothing new was saved.
+      if (error instanceof ConfirmationError && error.reason === 'duplicate') {
+        setSubmittedReports((current) => new Set(current).add(key));
+      }
+      throw error;
+    }
+  }
+
   function applyFilters(next: FacilityFilters) {
     setFilters(next);
     // Changing a filter returns to the list, like Google Maps.
@@ -707,6 +798,7 @@ export default function DiscoveryDashboard({
     // on the first-visit welcome screen.
     clearSavedCoverage();
     clearDemoBookings();
+    setRecentlyCalledFacilityId(null);
     setBookingTarget(null);
     setBookingsOpen(false);
     dismissSplash();
@@ -744,6 +836,8 @@ export default function DiscoveryDashboard({
       facilities={visibleFacilities}
       category={filters.facilityType ?? 'all'}
       searchQuery={filters.searchQuery ?? ''}
+      now={now}
+      summaries={confirmationSummaries}
       coverage={detailCoverage}
       coverageHmoName={detailHmoName}
       selectedFacilityId={selectedFacilityId}
@@ -834,6 +928,17 @@ export default function DiscoveryDashboard({
       onStartDirections={startDirections}
       onBook={(service) => setBookingTarget({ facility: selectedFacility, service })}
       handoffOrigin={handoffOrigin}
+      now={now}
+      summary={confirmationSummaries.get(selectedFacility.id) ?? null}
+      callPromptOpen={recentlyCalledFacilityId === selectedFacility.id}
+      onCall={() => setRecentlyCalledFacilityId(selectedFacility.id)}
+      onDismissCallPrompt={() => setRecentlyCalledFacilityId(null)}
+      submittedKinds={
+        new Set(
+          CONFIRMATION_KINDS.filter((kind) => submittedReports.has(`${selectedFacility.id}:${kind}`)),
+        )
+      }
+      onConfirm={(kind, plan) => submitConfirmation(selectedFacility.id, kind, plan)}
     />
   ) : null;
 
@@ -1226,6 +1331,8 @@ function FacilityList({
   facilities,
   category,
   searchQuery,
+  now,
+  summaries,
   coverage,
   coverageHmoName,
   selectedFacilityId,
@@ -1234,6 +1341,10 @@ function FacilityList({
   onReset,
 }: {
   facilities: FacilityWithHMO[];
+  /** The screen's clock, for each row's open status and "2h ago". */
+  now: Date;
+  /** Patient reports by facility id; a facility without reports has no entry. */
+  summaries: ReadonlyMap<string, FacilityConfirmationSummary>;
   /** The active category chip, for the in-house department badge on each row. */
   category: FacilityFilters['facilityType'];
   /** The active search text; matching specialty tags come first on each row. */
@@ -1279,6 +1390,8 @@ function FacilityList({
             facility={facility}
             category={category}
             searchQuery={searchQuery}
+            now={now}
+            summary={summaries.get(facility.id) ?? null}
             activeHmoId={coverage?.hmoId}
             activeHmoName={coverageHmoName}
             activePlanTier={coverage?.planTier}
@@ -1296,6 +1409,8 @@ function FacilityRow({
   facility,
   category,
   searchQuery,
+  now,
+  summary,
   activeHmoId,
   activeHmoName,
   activePlanTier,
@@ -1306,6 +1421,8 @@ function FacilityRow({
   facility: FacilityWithHMO;
   category?: FacilityFilters['facilityType'];
   searchQuery?: string;
+  now: Date;
+  summary: FacilityConfirmationSummary | null;
   activeHmoId?: string | null;
   activeHmoName?: string | null;
   activePlanTier?: string | null;
@@ -1323,6 +1440,7 @@ function FacilityRow({
   const tierMatch = !hmoId && planTier ? findHmoMatch(facility, null, planTier) : null;
   const hmoLabel = activeHmoName?.trim() ? shortHmoName(activeHmoName) : 'your HMO';
   const listedHmos = facility.facility_hmos.filter((row) => row.hmos).length;
+  const openStatus = computeFacilityOpenStatus(facility, summary?.recentClosedReports24h ?? 0, now);
 
   return (
     <div
@@ -1376,7 +1494,8 @@ function FacilityRow({
         <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px]">
           <DepartmentBadge facility={facility} category={category} size="xs" />
           {!facility.is_verified && <VerificationBadge verified={false} size="xs" />}
-          {facility.is_open_24_7 && <MiniBadge tone="teal">Open 24/7</MiniBadge>}
+          <OpenStatusBadge status={openStatus} size="xs" />
+          {openStatus.hasClosedCaution && <ClosedCautionTag size="xs" />}
           {facility.has_emergency_services && <MiniBadge tone="red">Emergency</MiniBadge>}
           {status?.kind === 'covered' ? (
             <MiniBadge tone="emerald">
@@ -1412,6 +1531,9 @@ function FacilityRow({
             </span>
           )}
         </p>
+
+        {/* Most recent patient report; nothing when there are none */}
+        <FreshnessNote summary={summary} now={now} className="mt-1 text-[11px]" />
       </div>
 
       <button
@@ -1471,6 +1593,13 @@ function PlaceDetails({
   onStartDirections,
   onBook,
   handoffOrigin,
+  now,
+  summary,
+  callPromptOpen,
+  onCall,
+  onDismissCallPrompt,
+  submittedKinds,
+  onConfirm,
 }: {
   facility: FacilityWithHMO;
   /** Every HMO with its plan catalog, for the tier breakdown. */
@@ -1483,7 +1612,21 @@ function PlaceDetails({
   onBook: (service: FacilityServiceOption) => void;
   /** Starting point to pre-fill in the Google Maps hand-off, when known. */
   handoffOrigin: LatLng | null;
+  /** The screen's clock, for the live open status and "2h ago". */
+  now: Date;
+  /** What patients have reported about this facility; `null` when nothing has been. */
+  summary: FacilityConfirmationSummary | null;
+
+  /** Whether to ask if the reception number worked (the patient just tapped Call). */
+  callPromptOpen: boolean;
+  onCall: () => void;
+  onDismissCallPrompt: () => void;
+  /** Reports the patient has already made for this facility in this visit. */
+  submittedKinds: ReadonlySet<ConfirmationKind>;
+  /** Saves a one-tap report; rejects when it could not be saved. */
+  onConfirm: SubmitConfirmation;
 }) {
+  const openStatus = computeFacilityOpenStatus(facility, summary?.recentClosedReports24h ?? 0, now);
   const meta = TYPE_META[facility.type];
   const googleMapsUrl = googleMapsDirectionsUrl([facility.latitude, facility.longitude], handoffOrigin);
   const Icon = meta.icon;
@@ -1528,6 +1671,8 @@ function PlaceDetails({
               </span>
             )}
           </p>
+          {/* Most recent patient report; nothing when there are none */}
+          <FreshnessNote summary={summary} now={now} className="mt-1.5 text-xs" />
         </header>
 
         {!facility.is_verified && (
@@ -1549,7 +1694,7 @@ function PlaceDetails({
             <span className="sr-only"> to {facility.name}</span>
           </button>
           {phoneHref && (
-            <a href={phoneHref} className={SECONDARY_ACTION}>
+            <a href={phoneHref} onClick={onCall} className={SECONDARY_ACTION}>
               <Phone className="h-4 w-4" aria-hidden="true" />
               Call
               <span className="sr-only"> {facility.name} on {facility.phone}</span>
@@ -1576,6 +1721,11 @@ function PlaceDetails({
           <span className="sr-only"> for {facility.name} (opens in a new tab)</span>
         </a>
 
+        {/* After a call: one tap to say whether the number worked */}
+        {callPromptOpen && (
+          <PostCallPrompt key={facility.id} onSubmit={onConfirm} onDismiss={onDismissCallPrompt} />
+        )}
+
         {/* Prototype: walk-in services that can be booked ahead. Verified
             listings only; an unconfirmed one asks the patient to call first. */}
         {facility.is_verified && (
@@ -1599,9 +1749,8 @@ function PlaceDetails({
           <div className="flex items-start gap-3">
             <dt className="sr-only">Operating hours</dt>
             <Clock className="mt-0.5 h-4 w-4 shrink-0 text-slate-400 dark:text-slate-500" aria-hidden="true" />
-            <dd className="flex flex-wrap items-center gap-2">
-              <span>{facility.operating_hours}</span>
-              {facility.is_open_24_7 && <MiniBadge tone="teal">Open 24/7</MiniBadge>}
+            <dd className="min-w-0 flex-1">
+              <FacilityHours facility={facility} status={openStatus} now={now} />
             </dd>
           </div>
           {facility.has_emergency_services && (
@@ -1617,7 +1766,7 @@ function PlaceDetails({
               <Phone className="mt-0.5 h-4 w-4 shrink-0 text-slate-400 dark:text-slate-500" aria-hidden="true" />
               <dd>
                 {phoneHref ? (
-                  <a href={phoneHref} className="underline-offset-2 hover:underline">
+                  <a href={phoneHref} onClick={onCall} className="underline-offset-2 hover:underline">
                     {facility.phone}
                   </a>
                 ) : (
@@ -1653,8 +1802,85 @@ function PlaceDetails({
             </p>
           </section>
         )}
+
+        {/* One-tap community verification, and what patients have reported */}
+        <div className="border-t border-slate-100 pt-4 dark:border-slate-800">
+          <DeskVerification
+            key={facility.id}
+            hmos={hmos}
+            coverage={coverage}
+            submitted={submittedKinds}
+            lines={describeConfirmations(summary, now)}
+            onSubmit={onConfirm}
+          />
+        </div>
       </div>
     </article>
+  );
+}
+
+/**
+ * The live status line in West Africa Time ("Open now · Closes 9:00 PM"),
+ * then the week's hours when the facility has structured ones. Without them
+ * the listed free-text hours stand in, with a prompt to call.
+ */
+function FacilityHours({
+  facility,
+  status,
+  now,
+}: {
+  facility: FacilityWithHMO;
+  status: FacilityOpenStatus;
+  now: Date;
+}) {
+  const schedule = facility.is_open_24_7 ? [] : describeWeeklySchedule(facility.opening_hours, now);
+  return (
+    <div>
+      <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        {/* One run of text, so it reads and copies as "Open now · Closes 9:00 PM". */}
+        <span>
+          <span
+            className={
+              status.isOpen === true
+                ? 'font-semibold text-emerald-700 dark:text-emerald-400'
+                : status.isOpen === false
+                  ? 'font-semibold text-slate-900 dark:text-slate-100'
+                  : undefined
+            }
+          >
+            {status.statusLabel}
+          </span>
+          {' · '}
+          <span className={status.isOpen === null ? 'text-slate-500 dark:text-slate-400' : undefined}>
+            {status.detailLabel}
+          </span>
+        </span>
+        {status.hasClosedCaution && <ClosedCautionTag size="xs" />}
+      </p>
+      {schedule.length > 0 && (
+        <>
+          <ul aria-label="Weekly opening hours" className="mt-1.5 space-y-0.5 text-xs">
+            {schedule.map((row) => (
+              <li
+                key={row.days}
+                className={`flex justify-between gap-3 ${
+                  row.includesToday
+                    ? 'font-medium text-slate-800 dark:text-slate-100'
+                    : 'text-slate-500 dark:text-slate-400'
+                }`}
+              >
+                <span>
+                  {row.days}
+                  {row.includesToday && <span className="sr-only"> (today)</span>}
+                </span>
+                <span className="tabular-nums">{row.hours}</span>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-1 text-[11px] text-slate-400 dark:text-slate-500">West Africa Time (WAT)</p>
+        </>
+      )}
+    </div>
   );
 }
 
