@@ -44,7 +44,7 @@ export default function MapLegend({ open, onToggle, followsScreen = false, class
         onClick={onToggle}
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
-        className={`flex h-11 items-center gap-1.5 rounded-md px-3 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 dark:text-slate-200 dark:hover:bg-slate-800 ${SURFACE}`}
+        className={`flex h-11 items-center gap-1.5 rounded-md px-3 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 dark:text-slate-200 dark:hover:bg-slate-800 ${SURFACE}`}
       >
         <Layers className="h-4 w-4" aria-hidden="true" />
         Legend

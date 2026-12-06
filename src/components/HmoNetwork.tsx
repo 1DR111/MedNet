@@ -32,7 +32,7 @@ export interface HmoNetworkProps {
 type ListedJoin = FacilityHmoJoin & { hmos: NonNullable<FacilityHmoJoin['hmos']> };
 
 const TIER_BUTTON =
-  'inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium ring-1 ring-inset transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500';
+  'inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium ring-1 ring-inset transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-600';
 const TIER_IDLE =
   'bg-slate-100 text-slate-700 ring-slate-900/5 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:ring-white/10 dark:hover:bg-slate-700';
 const TIER_OPEN =

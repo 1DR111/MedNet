@@ -48,7 +48,7 @@ export default function BottomNav({ active, onSelect, bookingCount = 0, ref }: B
                 aria-pressed={current}
                 // The active tab is marked by an indicator line and weight as
                 // well as colour, so it reads without colour vision.
-                className={`flex h-full w-full flex-col items-center justify-center gap-1 border-t-2 text-xs transition-colors focus:outline-none focus-visible:bg-slate-100 dark:focus-visible:bg-slate-800 ${
+                className={`flex h-full w-full flex-col items-center justify-center gap-1 border-t-2 text-xs transition-colors focus-visible:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-teal-600 dark:focus-visible:bg-slate-800 ${
                   current
                     ? 'border-emerald-600 font-semibold text-emerald-700 dark:border-emerald-400 dark:text-emerald-300'
                     : 'border-transparent font-medium text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'

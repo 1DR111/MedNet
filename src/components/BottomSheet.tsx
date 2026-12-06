@@ -46,7 +46,7 @@ const SIZE_CLASS: Record<SheetSize, string> = {
 
 /** 44px targets, as the handle row is a touch surface. */
 const HANDLE_BUTTON =
-  'flex h-11 w-11 items-center justify-center rounded-md text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100';
+  'flex h-11 w-11 items-center justify-center rounded-md text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100';
 
 export default function BottomSheet({
   label,

@@ -157,6 +157,8 @@ function MapSkeleton() {
 /* -------------------------------------------------------------------------- */
 
 const DRAWER_ID = 'discovery-drawer';
+/** The list heading, which takes focus after the filters are reset. */
+const LIST_HEADING_ID = 'facility-list-heading';
 /** Breathing room (px) between floating UI and a flight target. */
 const FOCUS_GUTTER = 16;
 /** Height (px) of the zoom button stack, for deciding whether it fits above a sheet. */
@@ -176,7 +178,7 @@ const SURFACE =
 
 /** 44px square icon button on a floating surface. */
 const CONTROL_BUTTON =
-  'flex h-11 w-11 items-center justify-center rounded-md transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500';
+  'flex h-11 w-11 items-center justify-center rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600';
 
 type Notice = {
   tone: 'info' | 'success' | 'error';
@@ -243,7 +245,8 @@ function filtersEqual(a: FacilityFilters, b: FacilityFilters): boolean {
 }
 
 /** "Hospitals · Leadway Health Pro · Open 24/7". */
-function describeFilters(filters: FacilityFilters, hmos: Hmo[]): string {
+/** The active filters other than the search text, in reading order. */
+function filterParts(filters: FacilityFilters, hmos: Hmo[]): string[] {
   const parts: string[] = [];
   const type = filters.facilityType ?? 'all';
   if (type !== 'all') parts.push(FACILITY_TYPE_INFO[type].plural);
@@ -254,7 +257,11 @@ function describeFilters(filters: FacilityFilters, hmos: Hmo[]): string {
   if (filters.onlyOpenNow) parts.push('Open now');
   if (filters.only24Hours) parts.push('Open 24/7');
   if (filters.onlyEmergency) parts.push('Emergency');
-  return parts.join(' · ');
+  return parts;
+}
+
+function describeFilters(filters: FacilityFilters, hmos: Hmo[]): string {
+  return filterParts(filters, hmos).join(' · ');
 }
 
 function getInitials(name: string): string {
@@ -779,8 +786,14 @@ export default function DiscoveryDashboard({
     setSheet('results');
   }
 
+  /**
+   * Clears every filter and the search. The button that asked for it (Reset
+   * Filters, Clear all) goes away with the old results, so keyboard and
+   * screen reader focus moves to the list heading instead of being lost.
+   */
   function resetFilters() {
     applyFilters({ ...EMPTY_FILTERS });
+    requestAnimationFrame(() => document.getElementById(LIST_HEADING_ID)?.focus());
   }
 
   async function signOut() {
@@ -843,6 +856,11 @@ export default function DiscoveryDashboard({
       selectedFacilityId={selectedFacilityId}
       onSelect={selectFacility}
       onStartDirections={startDirections}
+      activeFilters={[
+        ...(hasQuery ? [`Search “${filters.searchQuery?.trim()}”`] : []),
+        ...filterParts(filters, hmos),
+      ]}
+      totalCount={initialFacilities.length}
       onReset={resetFilters}
     />
   );
@@ -850,6 +868,7 @@ export default function DiscoveryDashboard({
   const listPanel = isIdle ? (
     <div>
       <DrawerHeading
+        id={LIST_HEADING_ID}
         title="Facilities in Abuja"
         count={visibleFacilities.length}
         subtitle={
@@ -865,6 +884,7 @@ export default function DiscoveryDashboard({
   ) : (
     <div>
       <DrawerHeading
+        id={LIST_HEADING_ID}
         title={`${visibleFacilities.length} ${visibleFacilities.length === 1 ? 'result' : 'results'}`}
         subtitle={
           [hasQuery ? `“${filters.searchQuery?.trim()}”` : '', describeFilters(filters, hmos)]
@@ -875,7 +895,7 @@ export default function DiscoveryDashboard({
           <button
             type="button"
             onClick={resetFilters}
-            className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100"
+            className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100"
           >
             <X className="h-3.5 w-3.5" aria-hidden="true" />
             Clear all
@@ -1057,7 +1077,7 @@ export default function DiscoveryDashboard({
           type="button"
           onClick={() => setBookingsOpen(true)}
           title="My bookings"
-          className={`relative flex h-11 min-w-11 items-center justify-center gap-2 rounded-md px-3 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-emerald-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:text-emerald-300 ${SURFACE}`}
+          className={`relative flex h-11 min-w-11 items-center justify-center gap-2 rounded-md px-3 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-emerald-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:text-emerald-300 ${SURFACE}`}
         >
           <CalendarCheck className="h-5 w-5" aria-hidden="true" />
           {/* The label needs room the search box and account menu do not leave below `xl`. */}
@@ -1096,7 +1116,7 @@ export default function DiscoveryDashboard({
             type="button"
             onClick={() => mapRef.current?.zoomIn()}
             title="Zoom in"
-            className="flex h-11 w-11 items-center justify-center text-slate-700 transition-colors hover:bg-slate-50 focus:outline-none focus-visible:bg-emerald-50 dark:text-slate-200 dark:hover:bg-slate-800 dark:focus-visible:bg-slate-800"
+            className="flex h-11 w-11 items-center justify-center text-slate-700 transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-teal-600 dark:text-slate-200 dark:hover:bg-slate-800"
           >
             <Plus className="h-5 w-5" aria-hidden="true" />
             <span className="sr-only">Zoom in</span>
@@ -1106,7 +1126,7 @@ export default function DiscoveryDashboard({
             type="button"
             onClick={() => mapRef.current?.zoomOut()}
             title="Zoom out"
-            className="flex h-11 w-11 items-center justify-center text-slate-700 transition-colors hover:bg-slate-50 focus:outline-none focus-visible:bg-emerald-50 dark:text-slate-200 dark:hover:bg-slate-800 dark:focus-visible:bg-slate-800"
+            className="flex h-11 w-11 items-center justify-center text-slate-700 transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-teal-600 dark:text-slate-200 dark:hover:bg-slate-800"
           >
             <Minus className="h-5 w-5" aria-hidden="true" />
             <span className="sr-only">Zoom out</span>
@@ -1152,7 +1172,7 @@ export default function DiscoveryDashboard({
             type="button"
             onClick={() => setNotice(null)}
             aria-label="Dismiss message"
-            className="-mr-1 rounded p-0.5 opacity-70 hover:opacity-100"
+            className="-my-1 -mr-1.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-md opacity-70 transition-opacity hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -1214,11 +1234,14 @@ export default function DiscoveryDashboard({
 /* -------------------------------------------------------------------------- */
 
 function DrawerHeading({
+  id,
   title,
   count,
   subtitle,
   action,
 }: {
+  /** Set on the list heading, which takes focus after a reset; such a heading is focusable from script only. */
+  id?: string;
   title: string;
   count?: number;
   subtitle?: string;
@@ -1227,7 +1250,11 @@ function DrawerHeading({
   return (
     <div className="flex items-start justify-between gap-2 px-4 pb-1 pt-3">
       <div className="min-w-0">
-        <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-800 dark:text-slate-100">
+        <h2
+          id={id}
+          tabIndex={id ? -1 : undefined}
+          className="flex items-center gap-2 text-sm font-semibold text-slate-800 outline-none dark:text-slate-100"
+        >
           {title}
           {typeof count === 'number' && (
             <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
@@ -1243,7 +1270,7 @@ function DrawerHeading({
 }
 
 const DRAWER_ROW =
-  'flex w-full items-center gap-3 rounded-md px-2 py-2 text-left text-sm transition-colors hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 dark:hover:bg-slate-800';
+  'flex w-full items-center gap-3 rounded-md px-2 py-2 text-left text-sm transition-colors hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 dark:hover:bg-slate-800';
 
 function RecentsSection({
   searches,
@@ -1271,7 +1298,7 @@ function RecentsSection({
           <button
             type="button"
             onClick={onClear}
-            className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100"
+            className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100"
           >
             <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
             Clear
@@ -1338,6 +1365,8 @@ function FacilityList({
   selectedFacilityId,
   onSelect,
   onStartDirections,
+  activeFilters,
+  totalCount,
   onReset,
 }: {
   facilities: FacilityWithHMO[];
@@ -1355,25 +1384,61 @@ function FacilityList({
   selectedFacilityId: string | null;
   onSelect: (facility: FacilityWithHMO) => void;
   onStartDirections: (facility: FacilityWithHMO) => void;
+  /** The search and filters narrowing the list, e.g. `["Search “x-ray”", "Hospitals", "Open now"]`. */
+  activeFilters: string[];
+  /** How many facilities are listed in all, before any filter. */
+  totalCount: number;
   onReset: () => void;
 }) {
   if (facilities.length === 0) {
+    // Nothing to reset: the directory itself came back empty.
+    if (activeFilters.length === 0) {
+      return (
+        <div role="status" className="flex flex-col items-center gap-3 px-6 py-8 text-center">
+          <span className="flex h-12 w-12 items-center justify-center rounded-md bg-slate-100 text-slate-400 dark:bg-slate-800 dark:text-slate-500">
+            <MapPin className="h-6 w-6" aria-hidden="true" />
+          </span>
+          <div>
+            <p className="font-semibold text-slate-800 dark:text-slate-100">No facilities are listed right now</p>
+            <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+              The directory did not return any facilities. Reload the page to try again.
+            </p>
+          </div>
+        </div>
+      );
+    }
+
+    const several = activeFilters.length > 1;
     return (
-      <div className="flex flex-col items-center gap-3 px-6 py-8 text-center">
+      <div role="status" className="flex flex-col items-center gap-3 px-6 py-8 text-center">
         <span className="flex h-12 w-12 items-center justify-center rounded-md bg-slate-100 text-slate-400 dark:bg-slate-800 dark:text-slate-500">
           <SearchX className="h-6 w-6" aria-hidden="true" />
         </span>
         <div>
-          <p className="font-semibold text-slate-800 dark:text-slate-100">No facilities match</p>
-          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-            Try a different plan, facility type or area, or reset the filters to browse every
-            listed facility in Abuja.
+          <p className="font-semibold text-slate-800 dark:text-slate-100">
+            {several ? 'No facilities match all of these filters' : 'No facilities match this filter'}
+          </p>
+          <ul aria-label="Active filters" className="mt-2 flex flex-wrap justify-center gap-1.5">
+            {activeFilters.map((label) => (
+              <li
+                key={label}
+                className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700 ring-1 ring-inset ring-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:ring-slate-700"
+              >
+                {label}
+              </li>
+            ))}
+          </ul>
+          <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
+            {several
+              ? 'Each facility must meet every filter at once. Remove one to see more, or reset to browse '
+              : 'Try a different search or filter, or reset to browse '}
+            all {totalCount} listed facilities in Abuja.
           </p>
         </div>
         <button
           type="button"
           onClick={onReset}
-          className="inline-flex items-center gap-2 rounded-md bg-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow-md shadow-emerald-600/25 transition-colors hover:bg-emerald-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 dark:hover:bg-emerald-500 dark:focus-visible:ring-offset-slate-900"
+          className="inline-flex min-h-10 items-center gap-2 rounded-md bg-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow-md shadow-emerald-600/25 transition-colors hover:bg-emerald-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:ring-offset-2 dark:hover:bg-emerald-500 dark:focus-visible:ring-offset-slate-900"
         >
           <RotateCcw className="h-4 w-4" aria-hidden="true" />
           Reset Filters
@@ -1465,7 +1530,7 @@ function FacilityRow({
             onSelect(facility);
           }}
           aria-pressed={selected}
-          className="flex max-w-full items-center gap-1.5 rounded-sm text-left text-sm font-semibold text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 dark:text-slate-100 dark:focus-visible:ring-offset-slate-900"
+          className="flex max-w-full items-center gap-1.5 rounded-sm text-left text-sm font-semibold text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:ring-offset-2 dark:text-slate-100 dark:focus-visible:ring-offset-slate-900"
         >
           <span className="truncate">{facility.name}</span>
           {facility.is_verified && (
@@ -1543,7 +1608,7 @@ function FacilityRow({
           onStartDirections(facility);
         }}
         title="Get directions"
-        className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-emerald-700 ring-1 ring-inset ring-emerald-200 transition-colors hover:bg-emerald-600 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 dark:text-emerald-300 dark:ring-emerald-800 dark:hover:bg-emerald-600 dark:hover:text-white"
+        className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-emerald-700 ring-1 ring-inset ring-emerald-200 transition-colors hover:bg-emerald-600 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 dark:text-emerald-300 dark:ring-emerald-800 dark:hover:bg-emerald-600 dark:hover:text-white"
       >
         <Navigation className="h-4 w-4" aria-hidden="true" />
         <span className="sr-only">Get directions to {facility.name}</span>
@@ -1583,7 +1648,7 @@ function MiniBadge({
 /* -------------------------------------------------------------------------- */
 
 const SECONDARY_ACTION =
-  'inline-flex items-center justify-center gap-2 rounded-md border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 transition-colors hover:border-teal-300 hover:bg-teal-50 hover:text-teal-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 focus-visible:ring-offset-2 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-teal-700 dark:hover:bg-teal-950/40 dark:hover:text-teal-200 dark:focus-visible:ring-offset-slate-900';
+  'inline-flex items-center justify-center gap-2 rounded-md border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 transition-colors hover:border-teal-300 hover:bg-teal-50 hover:text-teal-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:ring-offset-2 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-teal-700 dark:hover:bg-teal-950/40 dark:hover:text-teal-200 dark:focus-visible:ring-offset-slate-900';
 
 function PlaceDetails({
   facility,
@@ -1643,7 +1708,7 @@ function PlaceDetails({
         <button
           type="button"
           onClick={onBack}
-          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100"
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100"
         >
           <ArrowLeft className="h-5 w-5" aria-hidden="true" />
           <span className="sr-only">Back to list</span>
@@ -1687,7 +1752,7 @@ function PlaceDetails({
           <button
             type="button"
             onClick={() => onStartDirections(facility)}
-            className="inline-flex flex-1 items-center justify-center gap-2 rounded-md bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-md shadow-emerald-600/25 transition-colors hover:bg-emerald-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 dark:hover:bg-emerald-500 dark:focus-visible:ring-offset-slate-900"
+            className="inline-flex flex-1 items-center justify-center gap-2 rounded-md bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-md shadow-emerald-600/25 transition-colors hover:bg-emerald-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:ring-offset-2 dark:hover:bg-emerald-500 dark:focus-visible:ring-offset-slate-900"
           >
             <Navigation className="h-4 w-4" aria-hidden="true" />
             Get Directions
@@ -1936,7 +2001,7 @@ function BookVisitSection({
               <button
                 type="button"
                 onClick={() => onBook(service)}
-                className="inline-flex h-9 shrink-0 items-center justify-center rounded-md bg-emerald-600 px-3.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 dark:hover:bg-emerald-500 dark:focus-visible:ring-offset-slate-900"
+                className="inline-flex h-9 shrink-0 items-center justify-center rounded-md bg-emerald-600 px-3.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:ring-offset-2 dark:hover:bg-emerald-500 dark:focus-visible:ring-offset-slate-900"
               >
                 Book
                 <span className="sr-only"> {service.name}</span>
@@ -1977,17 +2042,17 @@ function TagList({ title, items }: { title: string; items: string[] }) {
 /* -------------------------------------------------------------------------- */
 
 const MENU_ITEM =
-  'flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm text-slate-700 transition-colors hover:bg-slate-100 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:text-slate-100';
+  'flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm text-slate-700 transition-colors hover:bg-slate-100 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:text-slate-100';
 
 /** Rows in the phone account sheet: 44px tall touch targets. */
 const SHEET_ITEM =
-  'flex w-full items-center gap-3 rounded-md px-3 py-3 text-left text-sm font-medium text-slate-700 transition-colors hover:bg-slate-100 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:text-slate-100';
+  'flex w-full items-center gap-3 rounded-md px-3 py-3 text-left text-sm font-medium text-slate-700 transition-colors hover:bg-slate-100 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:text-slate-100';
 
 const SHEET_PRIMARY =
-  'flex w-full items-center justify-center gap-2 rounded-md bg-emerald-600 px-4 py-3 text-sm font-semibold text-white shadow-md shadow-emerald-600/25 transition-colors hover:bg-emerald-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 dark:hover:bg-emerald-500 dark:focus-visible:ring-offset-slate-900';
+  'flex w-full items-center justify-center gap-2 rounded-md bg-emerald-600 px-4 py-3 text-sm font-semibold text-white shadow-md shadow-emerald-600/25 transition-colors hover:bg-emerald-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:ring-offset-2 dark:hover:bg-emerald-500 dark:focus-visible:ring-offset-slate-900';
 
 const SHEET_SECONDARY =
-  'flex w-full items-center justify-center gap-2 rounded-md border border-slate-200 bg-white px-4 py-3 text-sm font-medium text-slate-700 transition-colors hover:border-teal-300 hover:bg-teal-50 hover:text-teal-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 focus-visible:ring-offset-2 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-teal-700 dark:hover:bg-teal-950/40 dark:hover:text-teal-200 dark:focus-visible:ring-offset-slate-900';
+  'flex w-full items-center justify-center gap-2 rounded-md border border-slate-200 bg-white px-4 py-3 text-sm font-medium text-slate-700 transition-colors hover:border-teal-300 hover:bg-teal-50 hover:text-teal-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:ring-offset-2 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-teal-700 dark:hover:bg-teal-950/40 dark:hover:text-teal-200 dark:focus-visible:ring-offset-slate-900';
 
 const COVERAGE_BADGE =
   'inline-flex max-w-full items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700 ring-1 ring-inset ring-emerald-600/20 dark:bg-emerald-500/10 dark:text-emerald-300 dark:ring-emerald-400/30';
@@ -2074,7 +2139,7 @@ function AccountMenu({
         type="button"
         onClick={onActivate}
         title={profile.full_name}
-        className="pointer-events-auto flex h-10 w-10 items-center justify-center rounded-md transition-colors hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 dark:hover:bg-slate-800"
+        className="pointer-events-auto flex h-10 w-10 items-center justify-center rounded-md transition-colors hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 dark:hover:bg-slate-800"
       >
         <Avatar name={profile.full_name} />
         <span className="sr-only">Account</span>
@@ -2084,7 +2149,7 @@ function AccountMenu({
         type="button"
         onClick={onActivate}
         title="Sign in or set your HMO"
-        className="pointer-events-auto flex h-10 w-10 items-center justify-center rounded-md bg-emerald-600 text-white transition-colors hover:bg-emerald-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 dark:hover:bg-emerald-500"
+        className="pointer-events-auto flex h-10 w-10 items-center justify-center rounded-md bg-emerald-600 text-white transition-colors hover:bg-emerald-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:ring-offset-2 dark:hover:bg-emerald-500 dark:focus-visible:ring-offset-slate-900"
       >
         <LogIn className="h-4 w-4" aria-hidden="true" />
         <span className="sr-only">Sign in or set your HMO</span>
@@ -2096,7 +2161,7 @@ function AccountMenu({
     return (
       <Link
         href="/login"
-        className="pointer-events-auto inline-flex h-11 items-center gap-2 rounded-md bg-emerald-600 px-4 text-sm font-semibold text-white shadow-lg shadow-emerald-600/25 transition-colors hover:bg-emerald-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 dark:hover:bg-emerald-500 dark:focus-visible:ring-offset-slate-950"
+        className="pointer-events-auto inline-flex h-11 items-center gap-2 rounded-md bg-emerald-600 px-4 text-sm font-semibold text-white shadow-lg shadow-emerald-600/25 transition-colors hover:bg-emerald-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:ring-offset-2 dark:hover:bg-emerald-500 dark:focus-visible:ring-offset-slate-950"
       >
         <LogIn className="h-4 w-4" aria-hidden="true" />
         Sign In / Set HMO
@@ -2112,7 +2177,7 @@ function AccountMenu({
         aria-expanded={open}
         aria-haspopup="menu"
         title={profile.full_name}
-        className={`flex h-11 items-center gap-2 rounded-md pl-1.5 pr-3 text-sm transition-colors hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 dark:hover:bg-slate-800 ${SURFACE}`}
+        className={`flex h-11 items-center gap-2 rounded-md pl-1.5 pr-3 text-sm transition-colors hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 dark:hover:bg-slate-800 ${SURFACE}`}
       >
         <Avatar name={profile.full_name} />
         <span className="max-w-[7rem] truncate font-medium lg:max-w-[9rem]">{profile.full_name}</span>

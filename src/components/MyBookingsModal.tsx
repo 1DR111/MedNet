@@ -18,7 +18,7 @@ export interface MyBookingsModalProps {
 const ROW_ACTION =
   'inline-flex h-9 items-center justify-center gap-1.5 rounded-md border px-3 text-xs font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900';
 const ROW_ACTION_NEUTRAL =
-  'border-slate-200 bg-white text-slate-700 hover:border-teal-300 hover:bg-teal-50 hover:text-teal-800 focus-visible:ring-teal-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-teal-700 dark:hover:bg-teal-950/40 dark:hover:text-teal-200';
+  'border-slate-200 bg-white text-slate-700 hover:border-teal-300 hover:bg-teal-50 hover:text-teal-800 focus-visible:ring-teal-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-teal-700 dark:hover:bg-teal-950/40 dark:hover:text-teal-200';
 const ROW_ACTION_DANGER =
   'border-red-200 bg-white text-red-700 hover:bg-red-50 focus-visible:ring-red-500 dark:border-red-900 dark:bg-slate-900 dark:text-red-300 dark:hover:bg-red-950/40';
 const ROW_ACTION_DANGER_SOLID =

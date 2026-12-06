@@ -127,11 +127,11 @@ function anchorBelow(chip: HTMLElement, wrapper: HTMLElement): Anchor {
 }
 
 const ICON_BUTTON =
-  'flex h-9 w-9 shrink-0 items-center justify-center rounded-md transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500';
+  'flex h-9 w-9 shrink-0 items-center justify-center rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600';
 
 /** The sidebar toggle: wider screens only, since phones use the bottom navigation instead. */
 const TOGGLE_BUTTON =
-  'hidden h-9 w-9 shrink-0 items-center justify-center rounded-md text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 md:flex dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100';
+  'hidden h-9 w-9 shrink-0 items-center justify-center rounded-md text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 md:flex dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100';
 
 export default function FilterBar({
   filters,
@@ -301,7 +301,8 @@ export default function FilterBar({
       <form
         role="search"
         onSubmit={handleSubmit}
-        className={`pointer-events-auto flex h-12 items-center gap-1 rounded-lg bg-white px-1.5 text-slate-900 shadow-lg ring-1 ring-slate-900/5 dark:bg-slate-900 dark:text-slate-100 dark:ring-white/10 ${SEARCH_WIDTH}`}
+        // The search input drops its own outline, so the whole box shows the teal ring while typing.
+        className={`pointer-events-auto flex h-12 items-center gap-1 rounded-lg bg-white px-1.5 text-slate-900 shadow-lg ring-1 ring-slate-900/5 has-[input:focus-visible]:ring-2 has-[input:focus-visible]:ring-teal-600 dark:bg-slate-900 dark:text-slate-100 dark:ring-white/10 ${SEARCH_WIDTH}`}
       >
         <button
           type="button"
@@ -499,14 +500,14 @@ export default function FilterBar({
                 type="button"
                 onClick={() => update({ hmoId: null, planTier: null })}
                 disabled={!planChipActive}
-                className="rounded-md px-2 py-1 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 disabled:opacity-50 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100"
+                className="rounded-md px-2 py-1 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 disabled:opacity-50 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100"
               >
                 Clear
               </button>
               <button
                 type="button"
                 onClick={() => setPlanMenu(null)}
-                className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-emerald-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 dark:hover:bg-emerald-500 dark:focus-visible:ring-offset-slate-900"
+                className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-emerald-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:ring-offset-2 dark:hover:bg-emerald-500 dark:focus-visible:ring-offset-slate-900"
               >
                 <Check className="h-3.5 w-3.5" aria-hidden="true" />
                 Done
@@ -525,7 +526,7 @@ export default function FilterBar({
 
 /** `shrink-0 whitespace-nowrap`: a chip is never squeezed or broken across lines. */
 const CHIP_BASE =
-  'pointer-events-auto inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-3.5 text-sm font-medium shadow-md ring-1 ring-slate-900/5 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-1 dark:ring-white/10 dark:focus-visible:ring-offset-slate-950';
+  'pointer-events-auto inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-3.5 text-sm font-medium shadow-md ring-1 ring-slate-900/5 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:ring-offset-1 dark:ring-white/10 dark:focus-visible:ring-offset-slate-950';
 
 function Chip({
   ref,
@@ -592,7 +593,7 @@ function SelectControl({
           id={id}
           value={value}
           onChange={(event) => onChange(event.target.value)}
-          className="block w-full appearance-none rounded-md border border-slate-300 bg-white py-2 pl-3 pr-9 text-base text-slate-900 shadow-sm transition-colors focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 md:text-sm dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+          className="block w-full appearance-none rounded-md border border-slate-300 bg-white py-2 pl-3 pr-9 text-base text-slate-900 shadow-sm transition-colors focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-600/30 md:text-sm dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
         >
           {children}
         </select>
