@@ -1885,7 +1885,7 @@ function FacilityHours({
 }
 
 /**
- * "Book a Visit (Optional)": the facility's walk-in services with their
+ * "Book a Visit": the facility's walk-in services with their
  * price, or "₦0 · HMO Covered" where the patient's plan pays, and a Book
  * button each. Prototype only; the prices are samples.
  */
@@ -1909,7 +1909,7 @@ function BookVisitSection({
       <div className="flex items-center gap-2 border-b border-slate-100 px-3 py-2 dark:border-slate-800">
         <CalendarCheck className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
         <h3 className="text-sm font-semibold text-slate-800 dark:text-slate-100">
-          Book a Visit (Optional)
+          Book a Visit
         </h3>
       </div>
       <ul className="divide-y divide-slate-100 dark:divide-slate-800">
